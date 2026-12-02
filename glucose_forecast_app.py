@@ -401,6 +401,7 @@ patient_id = st.selectbox("Patient file", list(patients))
 data = patients[patient_id]
 st.success(f"Loaded {len(data):,} five-minute observations. Converted event CSVs are in `{EVENTS_DIR}`.")
 st.dataframe(data.tail(8), use_container_width=True)
+
 st.subheader("Train and evaluate")
 if st.button("Train forecasting models", type="primary"):
     with st.spinner("Training time-ordered models…"):
