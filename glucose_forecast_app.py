@@ -170,37 +170,6 @@ def load_patients() -> dict[str, pd.DataFrame]:
                 patients[p.stem.replace("_events", "")] = data
         except (OSError, ValueError, KeyError) as exc:
             st.warning(f"Could not prepare {p.name}: {exc}")
-    # Also support the processed OhioT1DM-style CSVs supplied with this project.
-    # These are already sampled in five-minute steps; timestamps in this format
-    # are sequence counters rather than wall-clock dates, so use an explicit grid.
-    csv_files = sorted(XML_DIR.glob("*-training_processed.csv")) if XML_DIR.exists() else []
-    for train_path in csv_files:
-        patient = train_path.name.removesuffix("-training_processed.csv")
-        test_path = train_path.with_name(f"{patient}-testing_processed.csv")
-        try:
-            parts = [pd.read_csv(train_path)]
-            if test_path.exists():
-                parts.append(pd.read_csv(test_path))
-            raw = pd.concat(parts, ignore_index=True)
-            normalized = {_norm(col): col for col in raw.columns}
-            glucose_col = next((normalized[k] for k in ("cbg", "glucose", "cgm", "sensorglucose") if k in normalized), None)
-            if glucose_col is None:
-                st.warning(f"Skipping {train_path.name}: no cbg/glucose column found.")
-                continue
-            def get_column(*names):
-                col = next((normalized[_norm(name)] for name in names if _norm(name) in normalized), None)
-                return pd.to_numeric(raw[col], errors="coerce") if col else pd.Series(np.nan, index=raw.index)
-            events = pd.DataFrame({
-                "timestamp": pd.date_range("2020-01-01", periods=len(raw), freq=STEP),
-                "glucose": pd.to_numeric(raw[glucose_col], errors="coerce"),
-                "insulin": get_column("bolus", "insulin", "dose"),
-                "carbs": get_column("carbInput", "carbs", "carbohydrates"),
-            })
-            data = engineer_patient(events)
-            if len(data) > 100:
-                patients[patient] = data
-        except (OSError, ValueError, KeyError) as exc:
-            st.warning(f"Could not prepare {train_path.name}: {exc}")
     return patients
 
 
@@ -395,13 +364,12 @@ if uploads:
 else:
     patients = cached_patients()
 if not patients:
-    st.error(f"No usable patient data found. Upload XML files above, or place raw XML files or `*-training_processed.csv` / `*-testing_processed.csv` files in `{XML_DIR}`.")
+    st.error(f"No usable XML patient files found. Upload XML files above, or add them to `{XML_DIR}` for local use. Existing CSV files are not interpreted as source XML.")
     st.stop()
 patient_id = st.selectbox("Patient file", list(patients))
 data = patients[patient_id]
 st.success(f"Loaded {len(data):,} five-minute observations. Converted event CSVs are in `{EVENTS_DIR}`.")
 st.dataframe(data.tail(8), use_container_width=True)
-
 st.subheader("Train and evaluate")
 if st.button("Train forecasting models", type="primary"):
     with st.spinner("Training time-ordered models…"):
